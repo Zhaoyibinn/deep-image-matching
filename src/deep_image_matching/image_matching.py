@@ -382,6 +382,7 @@ class ImageMatcher:
     def generate_pairs(self, **kwargs) -> None:
         """
         Generates pairs of images for matching and stores them in the 'self.pairs' attribute.
+        默认采用superpoint+暴力匹配 如果匹配的点数够多就加入pairs
 
         Returns:
             None

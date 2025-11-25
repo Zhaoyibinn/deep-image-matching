@@ -467,14 +467,17 @@ class ExtractorBase(metaclass=ABCMeta):
             image = cv2.resize(image, size_new)
             keypoints = keypoints * scale
 
-        kk = [cv2.KeyPoint(x, y, 1) for x, y in keypoints]
-        out = cv2.drawKeypoints(
-            image,
-            kk,
-            0,
-            (0, 255, 0),
-            flags=cv2.DRAW_MATCHES_FLAGS_DEFAULT,
-        )
+        if image.ndim == 2:
+            image = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+
+        # Draw thicker, more visible markers in red for better inspection
+        out = image.copy()
+        max_dim = max(out.shape[:2])
+        radius = max(3, int(round(max_dim / 300)))
+        thickness = max(2, radius // 2)
+        for x, y in keypoints:
+            center = (int(round(x)), int(round(y)))
+            cv2.circle(out, center, radius, (0, 0, 255), thickness, lineType=cv2.LINE_AA)
         out_path = str(output_dir / f"{im_name}.{img_format}")
         if img_format == "jpg":
             cv2.imwrite(

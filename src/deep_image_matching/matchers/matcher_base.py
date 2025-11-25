@@ -308,6 +308,7 @@ class MatcherBase(metaclass=ABCMeta):
         )
 
         # Apply geometric verification
+        # 就是算个基本矩阵 差很远的就不要
         _, inlMask = geometric_verification(
             kpts0=features0["keypoints"][matches[:, 0]],
             kpts1=features1["keypoints"][matches[:, 1]],
@@ -520,8 +521,8 @@ class MatcherBase(metaclass=ABCMeta):
         img1_name = img1.name
 
         # Load images
-        image0 = load_image_np(img0, as_float=False, grayscale=True)
-        image1 = load_image_np(img1, as_float=False, grayscale=True)
+        image0 = load_image_np(img0, as_float=False, grayscale=False)
+        image1 = load_image_np(img1, as_float=False, grayscale=False)
 
         # Load features and matches
         features0 = get_features(feature_path, img0_name)
@@ -547,6 +548,7 @@ class MatcherBase(metaclass=ABCMeta):
                 autoresize=autoresize,
                 max_long_edge=max_long_edge,
                 jpg_quality=jpg_quality,
+                vertical = True,
             )
         else:
             hide_fig = not interactive_viz

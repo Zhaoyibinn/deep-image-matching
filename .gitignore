@@ -144,3 +144,11 @@ dmypy.json
 
 # Pyre type checker
 .pyre/
+
+
+assets
+data_test
+gsicp_data
+
+test.png
+test.ply

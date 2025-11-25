@@ -1,8 +1,8 @@
 import logging
+import math
 import os
 import sqlite3
 from pathlib import Path
-from statistics import mean
 from typing import Union
 
 import matplotlib
@@ -56,6 +56,92 @@ def save_output_graph(G: nx.Graph, path: Union[str, Path]) -> None:
     html = nt.generate_html(str(path), notebook=False)
     with open(path, mode="w", encoding="utf-8") as fp:
         fp.write(html)
+
+
+def build_top_edge_subgraph(G: nx.Graph, keep_ratio: float = 0.3) -> nx.Graph:
+    """Return a copy of ``G`` that keeps only the strongest ``keep_ratio`` edges."""
+
+    top_graph = nx.Graph()
+    top_graph.add_nodes_from(G.nodes(data=True))
+
+    if G.number_of_edges() and keep_ratio > 0:
+        keep_ratio = min(max(keep_ratio, 0.0), 1.0)
+        keep_count = max(1, int(math.ceil(G.number_of_edges() * keep_ratio)))
+        sorted_edges = sorted(
+            G.edges(data=True), key=lambda e: e[2].get("matches", 0), reverse=True
+        )
+        top_graph.add_edges_from(
+            (u, v, data.copy()) for u, v, data in sorted_edges[:keep_count]
+        )
+    else:
+        sorted_edges = []
+
+    # Guarantee that every node with at least one neighbor in the original graph keeps a connection.
+    for node in G.nodes():
+        if G.degree(node) == 0 or top_graph.degree(node) > 0:
+            continue
+        # Pick the strongest edge incident to this node in the original graph.
+        best_neighbor = max(
+            G.neighbors(node),
+            key=lambda nbr: G.edges[node, nbr].get("matches", 0),
+            default=None,
+        )
+        if best_neighbor is None:
+            continue
+        edge_data = G.edges[node, best_neighbor].copy()
+        top_graph.add_edge(node, best_neighbor, **edge_data)
+
+    def find(parent, node):
+        while parent[node] != node:
+            parent[node] = parent[parent[node]]
+            node = parent[node]
+        return node
+
+    def union(parent, rank, a, b):
+        root_a = find(parent, a)
+        root_b = find(parent, b)
+        if root_a == root_b:
+            return False
+        if rank[root_a] < rank[root_b]:
+            parent[root_a] = root_b
+        elif rank[root_a] > rank[root_b]:
+            parent[root_b] = root_a
+        else:
+            parent[root_b] = root_a
+            rank[root_a] += 1
+        return True
+
+    if top_graph.number_of_edges():
+        parent = {node: node for node in top_graph.nodes()}
+        rank = {node: 0 for node in top_graph.nodes()}
+        for u, v in top_graph.edges():
+            union(parent, rank, u, v)
+
+        def is_connected():
+            roots = {find(parent, node) for node in top_graph.nodes() if top_graph.degree(node) > 0}
+            return len(roots) <= 1
+
+        if not is_connected():
+            if not sorted_edges:
+                sorted_edges = sorted(
+                    G.edges(data=True), key=lambda e: e[2].get("matches", 0), reverse=True
+                )
+
+            for u, v, data in sorted_edges:
+                if u not in top_graph or v not in top_graph:
+                    continue
+                if top_graph.has_edge(u, v):
+                    continue
+                if union(parent, rank, u, v):
+                    top_graph.add_edge(u, v, **data.copy())
+                    if is_connected():
+                        break
+
+    for attr in ("aligned_nodes", "na_aligned_nodes", "communities"):
+        if attr in G.graph:
+            top_graph.graph[attr] = G.graph[attr]
+
+    return top_graph
 
 
 def view_graph(
@@ -126,23 +212,19 @@ def view_graph(
 
     G.graph["aligned_nodes"] = len(aligned_nodes)
     G.graph["na_aligned_nodes"] = len(na_nodes)
-
     # Find min and max edge values for normalization
     edge_data = [data["matches"] for _, _, data in G.edges(data=True)]
     max_edge_value = max(edge_data)
     min_edge_value = min(edge_data)
+    denom = max_edge_value - min_edge_value
 
     # Scale edge width and assign label to edge popup
     for edge in G.edges():
         matches = G.edges[edge]["matches"]
-        G.edges[edge]["weight"] = (
-            np.power(
-                ((matches - min_edge_value) + 1) / (max_edge_value - min_edge_value),
-                2,
-            )
-            * 10
-        )
+        normalized = ((matches - min_edge_value) + 1) / denom if denom else 1
+        G.edges[edge]["weight"] = np.power(normalized, 2) * 10
         G.edges[edge]["title"] = matches
+        G.edges[edge]["label"] = str(matches)
 
     # Compute node positions using the spring layout
     if aligned_nodes:
@@ -155,18 +237,10 @@ def view_graph(
             G.nodes[n]["x"] = pos[0]
             G.nodes[n]["y"] = -pos[1]
 
-        # Compute communities using modularity
-        C = nx.community.greedy_modularity_communities(AG, "matches", resolution=1)
-
-        # Compute clustering coefficient for each node
-        clustering = nx.clustering(AG, weight="matches")
-
         # Compute maximum spanning tree
         MST = nx.maximum_spanning_tree(AG, "matches")
         MST_raw = nx.maximum_spanning_tree(AG, "matches")
     else:
-        C = []
-        clustering = {}
         MST = nx.Graph()
         MST_raw = nx.Graph()
 
@@ -179,72 +253,16 @@ def view_graph(
 
     # Remove output files if they exist
     files_to_remove = [
-        output_dir / "communities.txt",
         output_dir / "raw_mst_pairs.txt",
         output_dir / "exp_mst_pairs.txt",
+        output_dir / "communities.csv",
+        output_dir / "communities.txt",
     ]
     for file_path in files_to_remove:
         if file_path.exists():
             file_path.unlink()
 
-    # Write communities output file
-    communities_file = output_dir / "communities.csv"
-    with open(communities_file, "w", encoding="utf-8") as comm_file:
-        print(
-            "IMG_ID,IMG_NAME,Community_ID,Clustering_coefficient(0,1),IS_OUTLIER?[0,1]",
-            file=comm_file,
-        )
-
-        Cs = []
-        for i, c in enumerate(C):
-            Cg = G.subgraph(c)
-            comm_clustering = [clustering[n] for n in Cg.nodes if n in clustering]
-
-            if comm_clustering:
-                avg_comm_clustering = mean(comm_clustering)
-                threshold = 0.3
-                MST.add_edges_from(Cg.edges(data=True))
-
-                for n in Cg.nodes():
-                    # Draw communities with different colors
-                    G.nodes[n]["group"] = i
-                    MST.nodes[n]["group"] = i
-                    MST_raw.nodes[n]["group"] = i
-
-                    # Draw probable outliers with larger shape
-                    node_clustering = clustering.get(n, 0)
-                    if node_clustering < threshold * avg_comm_clustering:
-                        G.nodes[n]["font"] = {"size": 12}
-                        G.nodes[n]["opacity"] = 1
-                        is_outlier = 1
-                    else:
-                        is_outlier = 0
-
-                    out = f"{n},{G.nodes[n]['title']},{i},{node_clustering:.4f},{is_outlier}"
-                    print(out, file=comm_file)
-
-            Cs.append(Cg.number_of_nodes())
-
-        # MST expansion - Find edges between communities (after all communities are processed)
-        for e in MST.edges():
-            if (
-                "group" in G.nodes[e[0]]
-                and "group" in G.nodes[e[1]]
-                and G.nodes[e[0]]["group"] != G.nodes[e[1]]["group"]
-            ):
-                inter_community_edges = [
-                    (u, v, d)
-                    for u, v, d in G.edges(data=True)
-                    if (
-                        "group" in G.nodes[u]
-                        and "group" in G.nodes[v]
-                        and G.nodes[u]["group"] == G.nodes[e[0]]["group"]
-                        and G.nodes[v]["group"] == G.nodes[e[1]]["group"]
-                    )
-                ]
-                MST.add_edges_from(inter_community_edges)
-
-    G.graph["communities"] = Cs
+    G.graph["communities"] = []
 
     # Copy essential graph attributes to MST graphs
     MST.graph["aligned_nodes"] = G.graph["aligned_nodes"]
@@ -254,6 +272,8 @@ def view_graph(
     MST_raw.graph["aligned_nodes"] = G.graph["aligned_nodes"]
     MST_raw.graph["na_aligned_nodes"] = G.graph["na_aligned_nodes"]
     MST_raw.graph["communities"] = G.graph["communities"]
+
+    top_graph = build_top_edge_subgraph(G, keep_ratio=0.3)
 
     # Write MST and MST_expanded pairs output files
     raw_mst_file = output_dir / "raw_mst_pairs.txt"
@@ -277,6 +297,7 @@ def view_graph(
         save_output_graph(G, "graph.html")
         save_output_graph(MST, "exp_mst.html")
         save_output_graph(MST_raw, "raw_mst.html")
+        save_output_graph(top_graph, "top30_graph.html")
     except Exception as e:
         logger.error(f"Error saving graph visualizations: {e}")
         return
