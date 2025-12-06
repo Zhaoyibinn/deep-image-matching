@@ -549,6 +549,7 @@ class MatcherBase(metaclass=ABCMeta):
                 max_long_edge=max_long_edge,
                 jpg_quality=jpg_quality,
                 vertical = True,
+                point_size = 3
             )
         else:
             hide_fig = not interactive_viz

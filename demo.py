@@ -7,6 +7,8 @@ import yaml
 import deep_image_matching as dim
 from deep_image_matching.utils.loftr_roma_to_multiview import LoftrRomaToMultiview
 
+
+
 start_time = time.time()
 
 logger = dim.setup_logger("dim")
@@ -36,6 +38,15 @@ args = parse_cli()
 config = dim.Config(args)
 imgs_dir = config.general["image_dir"]
 output_dir = config.general["output_dir"]
+
+if config.general["camera_options"] is not None:
+    # output_dir = Path(str(output_dir) + "_camera_configured")
+    # output_dir.mkdir(parents=True, exist_ok=True)
+    # config.general["output_dir"] = output_dir
+    # config.general["pair_file"] = output_dir / "pairs.txt"
+    # config.config_file = output_dir / "config.json"
+    # config.save(config.config_file)
+    pass
 
 # Initialize ImageMatcher class
 matcher = dim.ImageMatcher(config)
@@ -84,12 +95,16 @@ if not config.general["skip_reconstruction"]:
     #     },
     # )
     reconst_opts = {}
+    if config.general["camera_options"] is not None:
+        refine_intrinsics_bool = False
+    else:
+        refine_intrinsics_bool = True
     model = dim.reconstruction.incremental_reconstruction(
         database_path=output_dir / "database.db",
         image_dir=imgs_dir,
         sfm_dir=output_dir / "reconstruction",
         reconstruction_options=reconst_opts,
-        refine_intrinsics=True,
+        refine_intrinsics=refine_intrinsics_bool,
         ignore_two_view_tracks=True,
         filter_min_tri_angle=None,
         export_ply=True,

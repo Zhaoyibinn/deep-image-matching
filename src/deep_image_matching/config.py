@@ -78,7 +78,7 @@ conf_general = {
     "gv_confidence": 0.99999,
     # Minimum number of inliers matches and minumum inlier ratio per pair
     "min_inliers_per_pair": 15,
-    "min_inlier_ratio_per_pair": 0.15,
+    "min_inlier_ratio_per_pair": 0.01,
     # Even if the features are extracted by tiles, you can try to match the features of the entire image first (if the number of features is not too high and they can fit into memory). Default is False.
     "try_match_full_images": False,
     "preselection_pipeline": "superpoint+lightglue",
@@ -97,14 +97,20 @@ confs = {
             "keypoint_threshold": 0.0005,
             "max_keypoints": 2048,
         },
+        # "extractor": {
+        #     "name": "superpoint",
+        #     "nms_radius": 12,
+        #     "keypoint_threshold": 0.0003,
+        #     "max_keypoints": 2048,
+        # },
         "matcher": {
             # Refer to https://github.com/cvg/LightGlue/tree/main for the meaning of the parameters
             "name": "lightglue",
             "n_layers": 9,
             "mp": False,  # enable mixed precision
             "flash": True,  # enable FlashAttention if available.
-            "depth_confidence": 0.95,  # early stopping, disable with -1
-            "width_confidence": 0.99,  # point pruning, disable with -1
+            "depth_confidence": -1,  # early stopping, disable with -1
+            "width_confidence": -1,  # point pruning, disable with -1
             "filter_threshold": 0.1,  # match threshold
         },
     },
@@ -140,19 +146,26 @@ confs = {
         },
     },
     "superpoint+kornia_matcher": {
+        # "extractor": {
+        #     "name": "superpoint",
+        #     "nms_radius": 3,
+        #     "keypoint_threshold": 0.0005,
+        #     "max_keypoints": 4096,
+        # },
         "extractor": {
             "name": "superpoint",
-            "nms_radius": 3,
+            "nms_radius": 1,
             "keypoint_threshold": 0.0005,
             "max_keypoints": 4096,
         },
-        "matcher": {"name": "kornia_matcher", "match_mode": "smnn", "th": 0.95},
+        # "matcher": {"name": "kornia_matcher", "match_mode": "smnn", "th": 0.95},
+        "matcher": {"name": "kornia_matcher", "match_mode": "nn", "th": 1.0},
     },
     "disk+lightglue": {
         "extractor": {
             "name": "disk",
             "max_keypoints": 4096,
-            "nms_window_size": 5,
+            "nms_window_size": 1,
             "detection_threshold": 0.0,
             "pad_if_not_divisible": True,
         },
@@ -180,7 +193,7 @@ confs = {
         "extractor": {
             "name": "orb",
         },
-        "matcher": {"name": "kornia_matcher", "match_mode": "snn"},
+        "matcher": {"name": "kornia_matcher", "match_mode": "nn","th": 1.0},
     },
     "sift+kornia_matcher": {
         "extractor": {
@@ -192,6 +205,7 @@ confs = {
             "sigma": 1.6,
         },
         "matcher": {"name": "kornia_matcher", "match_mode": "smnn", "th": 0.85},
+        # "matcher": {"name": "kornia_matcher", "match_mode": "mnn", "th": 0.99},
     },
     "loftr": {
         "extractor": {"name": "no_extractor"},
@@ -486,6 +500,9 @@ class Config:
             )
         else:
             args["outs"] = Path(args["outs"])
+
+        if args["camera_options"] is not None:
+            args["outs"] = Path(str(args["outs"]) + "_camera_configured")
 
         if args["outs"].exists():
             if args["force"]:

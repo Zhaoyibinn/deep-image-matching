@@ -12,8 +12,13 @@ class KorniaMatcher(MatcherBase):
         "match_mode": "smnn",
         "th": 0.8,
     }
+    # _default_conf = {
+    #     "name": "kornia_matcher",
+    #     "match_mode": "mnn",
+    #     "th": 0.8,
+    # }
     required_inputs = []
-    min_matches = 20
+    min_matches = 200
     max_feat_no_tiling = 200000
 
     def __init__(self, config) -> None:

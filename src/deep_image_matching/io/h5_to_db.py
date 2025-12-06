@@ -33,6 +33,22 @@ from deep_image_matching.utils.database import COLMAPDatabase, image_ids_to_pair
 
 logger = logging.getLogger("dim")
 
+SUPPORTED_IMAGE_EXTENSIONS = [
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".tif",
+    ".tiff",
+    ".bmp",
+    ".JPG",
+    ".JPEG",
+    ".PNG",
+    ".TIF",
+    ".TIFF",
+    ".BMP",
+]
+
+
 DEFAULT_CAM_OPTIONS = {
     "general": {
         "single_camera": False,
@@ -148,6 +164,24 @@ def create_camera(
     return db.add_camera(str(model), width, height, param_arr)
 
 
+def _glob_with_fallbacks(root: Path, pattern: str) -> list[str]:
+    matches = list(root.glob(pattern))
+    if matches:
+        return matches
+
+    stem, ext = os.path.splitext(pattern)
+    if not ext:
+        return matches
+
+    fallback_matches = []
+    for alt_ext in SUPPORTED_IMAGE_EXTENSIONS:
+        if alt_ext == ext:
+            continue
+        alt_pattern = f"{stem}{alt_ext}"
+        fallback_matches.extend(root.glob(alt_pattern))
+    return fallback_matches
+
+
 def parse_camera_options(
     camera_options: dict,
     db: COLMAPDatabase,
@@ -174,10 +208,11 @@ def parse_camera_options(
         cam_opt = camera_options[f"cam{camera}"]
         # images = cam_opt["images"].split(",")
         # use glob pattern to find images
-        patterns = cam_opt["images"].split(",")
+        patterns = [p.strip() for p in cam_opt["images"].split(",") if p.strip()]
         images = []
         for pattern in patterns:
-            images.extend(img.name for img in Path(image_path).glob(pattern))
+            matches = _glob_with_fallbacks(Path(image_path), pattern)
+            images.extend(img.name for img in matches)
         images = sorted(images)
 
         for i, img in enumerate(images):

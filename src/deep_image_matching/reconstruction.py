@@ -9,8 +9,36 @@ import pycolmap
 logger = logging.getLogger("dim")
 
 
-def incremental_mapping_with_pbar(database_path, image_path, sfm_path):
-    num_images = pycolmap.Database(database_path).num_images
+def incremental_mapping_with_pbar(database_path, image_path, sfm_path, pipeline_options):
+    image_dir = Path(image_path)
+    image_suffixes = {
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".tif",
+        ".tiff",
+        ".bmp",
+        ".gif",
+        ".pnm",
+        ".pgm",
+        ".ppm",
+        ".webp",
+        ".exr",
+        ".dng",
+        ".cr2",
+        ".nef",
+        ".arw",
+        ".rw2",
+        ".orf",
+        ".raf",
+        ".srw",
+        ".pef",
+    }
+    num_images = sum(
+        1
+        for file_path in image_dir.iterdir()
+        if file_path.is_file() and file_path.suffix.lower() in image_suffixes
+    )
     with enlighten.Manager() as manager:
         with manager.counter(total=num_images, desc="Images registered:") as pbar:
             pbar.update(0, force=True)
@@ -18,6 +46,7 @@ def incremental_mapping_with_pbar(database_path, image_path, sfm_path):
                 database_path,
                 image_path,
                 sfm_path,
+                pipeline_options,
                 initial_image_pair_callback=lambda: pbar.update(2),
                 next_image_callback=lambda: pbar.update(1),
             )
@@ -62,15 +91,17 @@ def incremental_reconstruction(
         pipeline_options.ba_refine_focal_length = False
         pipeline_options.ba_refine_principal_point = False
         pipeline_options.ba_refine_extra_params = False
+    # pipeline_options.multiple_models = False
+    # if not ignore_two_view_tracks:
+    #     pipeline_options.triangulation.ignore_two_view_tracks = False
 
-    if not ignore_two_view_tracks:
-        pipeline_options.triangulation.ignore_two_view_tracks = False
-
-    if filter_min_tri_angle is not None:
-        pipeline_options.mapper.filter_min_tri_angle = filter_min_tri_angle
+    # if filter_min_tri_angle is not None:
+    #     pipeline_options.mapper.filter_min_tri_angle = filter_min_tri_angle
 
     sfm_dir.mkdir(exist_ok=True, parents=True)
-    reconstructions = incremental_mapping_with_pbar(database_path, image_dir, sfm_dir)
+    reconstructions = incremental_mapping_with_pbar(
+        database_path, image_dir, sfm_dir, pipeline_options
+    )
 
     if len(reconstructions) == 0:
         logger.error("Could not reconstruct any model!")

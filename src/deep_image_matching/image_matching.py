@@ -39,6 +39,7 @@ from .utils.image import ImageList
 
 logger = logging.getLogger("dim")
 timer = Timer(logger=logger)
+import time
 
 
 def resize(path_to_img: str, new_width: int) -> np.ndarray:
@@ -363,12 +364,16 @@ class ImageMatcher:
             )
 
         # Extract features
+        start = time.time()
         feature_path = self.extract_features()
+        print("Feature extraction time:", time.time() - start)
         timer.update("extract_features")
 
         # Matching
+        start = time.time()
         match_path = self.match_pairs(feature_path)
-
+        print("Feature matching time:", time.time() - start)
+        
         # If features have been extracted on "upright" images, this function bring features back to their original image orientation
         if self.config.general["upright"] in ["custom", "2clusters", "exif"]:
             self.rotate_back_features(feature_path)
